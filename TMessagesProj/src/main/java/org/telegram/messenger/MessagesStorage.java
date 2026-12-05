@@ -17138,7 +17138,7 @@ public class MessagesStorage extends BaseController {
             try {
                 while (previous == null) {
                     SQLiteCursor cursor = database.queryFinalized(
-                            "SELECT data, custom_params, mid FROM messages_v2 WHERE uid = ? AND mid < ? ORDER BY mid DESC LIMIT 100",
+                            "SELECT data, custom_params, mid, read_state FROM messages_v2 WHERE uid = ? AND mid < ? ORDER BY mid DESC LIMIT 100",
                             dialogId, cursorId);
                     int rows = 0;
                     try {
@@ -17152,6 +17152,7 @@ public class MessagesStorage extends BaseController {
                             data.reuse();
                             if (message == null) continue;
                             message.dialog_id = dialogId;
+                            MessageObject.setUnreadFlags(message, cursor.intValue(3));
                             NativeByteBuffer params = cursor.byteBufferValue(1);
                             if (params != null) {
                                 MessageCustomParamsHelper.readLocalParams(message, params);
@@ -17654,6 +17655,14 @@ public class MessagesStorage extends BaseController {
                             continue;
                         }
                     }
+                    int readInboxMax = dialog.read_inbox_max_id;
+                    int unreadCount = dialog.unread_count;
+                    boolean isChannel = DialogObject.isChannel(dialog);
+                    if (isChannel) {
+                        readInboxMax = Math.max(readInboxMax,
+                                getMessagesController().dialogs_read_inbox_max.getOrDefault(dialog.id, 0));
+                        unreadCount = MessagesController.getChannelUnreadCount(dialog, readInboxMax);
+                    }
                     int messageDate = 0;
 
                     TLRPC.Message message = new_dialogMessage.get(dialog.id);
@@ -17673,7 +17682,12 @@ public class MessagesStorage extends BaseController {
                         state_messages.requery();
                         state_messages.bindInteger(1, message.id);
                         state_messages.bindLong(2, dialog.id);
-                        state_messages.bindInteger(3, MessageObject.getUnreadFlags(message));
+                        int readFlags = MessageObject.getUnreadFlags(message);
+                        if (isChannel && !MessageObject.isOut(message) &&
+                                message.id > 0 && message.id <= readInboxMax) {
+                            readFlags |= 1;
+                        }
+                        state_messages.bindInteger(3, readFlags);
                         state_messages.bindInteger(4, message.send_state);
                         state_messages.bindInteger(5, message.date);
                         state_messages.bindByteBuffer(6, data);
@@ -17765,9 +17779,9 @@ public class MessagesStorage extends BaseController {
                     state_dialogs.requery();
                     state_dialogs.bindLong(1, dialog.id);
                     state_dialogs.bindInteger(2, dialog instanceof TLRPC.TL_dialogCommunity ? dialog.last_message_date : messageDate);
-                    state_dialogs.bindInteger(3, dialog.unread_count);
+                    state_dialogs.bindInteger(3, unreadCount);
                     state_dialogs.bindInteger(4, dialog.top_message);
-                    state_dialogs.bindInteger(5, dialog.read_inbox_max_id);
+                    state_dialogs.bindInteger(5, readInboxMax);
                     state_dialogs.bindInteger(6, dialog.read_outbox_max_id);
                     state_dialogs.bindLong(7, 0);
                     state_dialogs.bindInteger(8, dialog.unread_mentions_count);

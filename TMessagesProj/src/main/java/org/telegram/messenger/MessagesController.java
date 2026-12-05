@@ -2182,13 +2182,9 @@ public class MessagesController extends BaseController implements NotificationCe
                 }
                 new_dialogs_dict.put(d.id, d);
 
-                Integer value = dialogs_read_inbox_max.get(d.id);
-                if (value == null) {
-                    value = 0;
-                }
-                dialogs_read_inbox_max.put(d.id, Math.max(value, d.read_inbox_max_id));
+                dialogs_read_inbox_max.merge(d.id, Math.max(0, d.read_inbox_max_id), Math::max);
 
-                value = dialogs_read_outbox_max.get(d.id);
+                Integer value = dialogs_read_outbox_max.get(d.id);
                 if (value == null) {
                     value = 0;
                 }
@@ -13063,13 +13059,9 @@ public class MessagesController extends BaseController implements NotificationCe
                 }
                 new_dialogs_dict.put(d.id, d);
 
-                Integer value = dialogs_read_inbox_max.get(d.id);
-                if (value == null) {
-                    value = 0;
-                }
-                dialogs_read_inbox_max.put(d.id, Math.max(value, d.read_inbox_max_id));
+                dialogs_read_inbox_max.merge(d.id, Math.max(0, d.read_inbox_max_id), Math::max);
 
-                value = dialogs_read_outbox_max.get(d.id);
+                Integer value = dialogs_read_outbox_max.get(d.id);
                 if (value == null) {
                     value = 0;
                 }
@@ -13621,13 +13613,9 @@ public class MessagesController extends BaseController implements NotificationCe
                     dialogsToReload.add(d);
                 }
 
-                Integer value = dialogs_read_inbox_max.get(d.id);
-                if (value == null) {
-                    value = 0;
-                }
-                dialogs_read_inbox_max.put(d.id, Math.max(value, d.read_inbox_max_id));
+                dialogs_read_inbox_max.merge(d.id, Math.max(0, d.read_inbox_max_id), Math::max);
 
-                value = dialogs_read_outbox_max.get(d.id);
+                Integer value = dialogs_read_outbox_max.get(d.id);
                 if (value == null) {
                     value = 0;
                 }
@@ -14235,19 +14223,15 @@ public class MessagesController extends BaseController implements NotificationCe
                 new_dialogs_dict.put(d.id, d);
                 dialogsToUpdate.put(d.id, d.unread_count);
 
-                Integer value = dialogs_read_inbox_max.get(d.id);
-                if (value == null) {
-                    value = 0;
+                if (DialogObject.isChannel(d)) {
+                    dialogs_read_inbox_max.merge(d.id, Math.max(0, d.read_inbox_max_id), Math::max);
+                } else {
+                    d.read_inbox_max_id = Math.min(d.read_inbox_max_id, d.top_message);
+                    int value = dialogs_read_inbox_max.getOrDefault(d.id, 0);
+                    dialogs_read_inbox_max.put(d.id, Math.max(Math.min(value, d.top_message), d.read_inbox_max_id));
                 }
-                if (d.read_inbox_max_id > d.top_message) {
-                    d.read_inbox_max_id = d.top_message;
-                }
-                if (value > d.top_message) {
-                    value = d.top_message;
-                }
-                dialogs_read_inbox_max.put(d.id, Math.max(value, d.read_inbox_max_id));
 
-                value = dialogs_read_outbox_max.get(d.id);
+                Integer value = dialogs_read_outbox_max.get(d.id);
                 if (value == null) {
                     value = 0;
                 }
@@ -14265,6 +14249,7 @@ public class MessagesController extends BaseController implements NotificationCe
                         FileLog.d("processDialogsUpdate " + key);
                     }
                     TLRPC.Dialog value = new_dialogs_dict.valueAt(a);
+                    dialogsToUpdate.put(key, value.unread_count);
                     TLRPC.Dialog currentDialog = dialogs_dict.get(key);
                     ArrayList<MessageObject> newMsgs = new_dialogMessage.get(value.id);
                     if (currentDialog == null) {
@@ -14436,8 +14421,25 @@ public class MessagesController extends BaseController implements NotificationCe
         });
     }
 
-    private void prepareDialogPreviews(LongSparseArray<TLRPC.Dialog> dialogs,
-                                       LongSparseArray<ArrayList<MessageObject>> previews, Runnable publish) {
+    private static void applyChannelPostReadMax(ArrayList<MessageObject> messages, int readMax) {
+        if (messages == null || readMax <= 0) return;
+        for (MessageObject message : messages) {
+            if (TranslateController.isGumletChannelPost(message) && !message.isOut() &&
+                    message.getId() > 0 && message.getId() <= readMax) {
+                message.setIsRead();
+            }
+        }
+    }
+
+    static int getChannelUnreadCount(TLRPC.Dialog dialog, int readMax) {
+        if (readMax > dialog.read_inbox_max_id && dialog.top_message > 0) {
+            return Math.min(dialog.unread_count, Math.max(0, dialog.top_message - readMax));
+        }
+        return dialog.unread_count;
+    }
+
+    void prepareDialogPreviews(LongSparseArray<TLRPC.Dialog> dialogs,
+                               LongSparseArray<ArrayList<MessageObject>> previews, Runnable publish) {
         ArrayList<MessageObject> all = new ArrayList<>();
         for (int i = 0; i < previews.size(); i++) {
             ArrayList<MessageObject> messages = previews.valueAt(i);
@@ -14445,6 +14447,15 @@ public class MessagesController extends BaseController implements NotificationCe
         }
         getTranslateController().registerChannelHistory(all);
         Runnable publishPreviews = () -> {
+            // A dialog snapshot can outlive a local read while waiting for its preview.
+            for (int i = 0; i < dialogs.size(); i++) {
+                TLRPC.Dialog dialog = dialogs.valueAt(i);
+                if (!DialogObject.isChannel(dialog)) continue;
+                int readMax = Math.max(dialog.read_inbox_max_id, dialogs_read_inbox_max.getOrDefault(dialog.id, 0));
+                dialog.unread_count = getChannelUnreadCount(dialog, readMax);
+                dialog.read_inbox_max_id = readMax;
+                applyChannelPostReadMax(previews.get(dialog.id), readMax);
+            }
             publish.run();
             for (MessageObject message : all) getTranslateController().summarizeForwardedChannelPost(message);
         };
@@ -14485,8 +14496,6 @@ public class MessagesController extends BaseController implements NotificationCe
                         dialogs.remove(dialogId);
                     } else {
                         previews.put(dialogId, new ArrayList<>(Collections.singletonList(visible)));
-                        dialog.top_message = visible.getId();
-                        dialog.last_message_date = visible.messageOwner.date;
                     }
                 }
                 if (--remaining[0] == 0) {
@@ -14865,11 +14874,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 if (maxPositiveId == 0) {
                     return;
                 }
-                Integer value = dialogs_read_inbox_max.get(dialogId);
-                if (value == null) {
-                    value = 0;
-                }
-                dialogs_read_inbox_max.put(dialogId, Math.max(value, maxPositiveId));
+                dialogs_read_inbox_max.merge(dialogId, Math.max(0, maxPositiveId), Math::max);
 
                 getMessagesStorage().processPendingRead(dialogId, maxPositiveId, maxNegativeId, scheduledCount);
                 getMessagesStorage().getStorageQueue().postRunnable(() -> AndroidUtilities.runOnUIThread(() -> {
@@ -17623,13 +17628,9 @@ public class MessagesController extends BaseController implements NotificationCe
                         }
                     }
 
-                    Integer value = dialogs_read_inbox_max.get(d.id);
-                    if (value == null) {
-                        value = 0;
-                    }
-                    dialogs_read_inbox_max.put(d.id, Math.max(value, d.read_inbox_max_id));
+                    dialogs_read_inbox_max.merge(d.id, Math.max(0, d.read_inbox_max_id), Math::max);
 
-                    value = dialogs_read_outbox_max.get(d.id);
+                    Integer value = dialogs_read_outbox_max.get(d.id);
                     if (value == null) {
                         value = 0;
                     }
@@ -22133,6 +22134,7 @@ public class MessagesController extends BaseController implements NotificationCe
             if (messages.isEmpty()) {
                 return false;
             }
+            applyChannelPostReadMax(messages, dialogs_read_inbox_max.getOrDefault(dialogId, 0));
             for (MessageObject message : messages) getTranslateController().summarizeForwardedChannelPost(message);
         }
 

@@ -6,7 +6,6 @@ import androidx.collection.LongSparseArray;
 import org.telegram.SQLite.SQLiteCursor;
 import org.telegram.tgnet.NativeByteBuffer;
 import org.telegram.tgnet.TLRPC;
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -82,17 +81,14 @@ public class DialogPreviewGateTest extends Instrumentation {
             AtomicReference<Throwable> failure = new AtomicReference<>();
             runOnMainSync(() -> {
                 try {
-                    Method method = MessagesController.class.getDeclaredMethod("prepareDialogPreviews",
-                            LongSparseArray.class, LongSparseArray.class, Runnable.class);
-                    method.setAccessible(true);
-                    method.invoke(MessagesController.getInstance(account), dialogs, previews, (Runnable) published::countDown);
+                    MessagesController.getInstance(account).prepareDialogPreviews(dialogs, previews, published::countDown);
                 } catch (Throwable e) { failure.set(e); published.countDown(); }
             });
             if (!published.await(5, TimeUnit.SECONDS) || failure.get() != null)
                 throw new AssertionError("Preview preparation failed: " + failure.get());
             ArrayList<MessageObject> visible = previews.get(dialogId);
             if (visible == null || visible.isEmpty() || visible.get(0).getId() >= post.getId() ||
-                    TranslateController.needsChannelSummary(visible.get(0)) || candidate.top_message != visible.get(0).getId())
+                    TranslateController.needsChannelSummary(visible.get(0)) || candidate.top_message != post.getId())
                 throw new AssertionError("Dialog preview did not retain the previous visible post");
             result.putString("stream", "PASS prior preview=" + visible.get(0).getId() + " pending=" + post.getId());
             finish(-1, result);
