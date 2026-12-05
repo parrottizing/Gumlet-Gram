@@ -23,6 +23,9 @@ dependencies {
     androidTestImplementation 'junit:junit:4.13.2'
     androidTestImplementation 'androidx.test.ext:junit:1.1.5'
     androidTestImplementation 'androidx.test:runner:1.5.2'
+    androidTestImplementation 'androidx.collection:collection:1.4.2'
+    androidTestImplementation 'androidx.fragment:fragment:1.5.7'
+    androidTestImplementation 'cz.adaptech.tesseract4android:tesseract4android:4.9.0'
     androidTestImplementation "org.jetbrains.kotlin:kotlin-test:1.9.20"
     androidTestImplementation "org.jetbrains.kotlin:kotlin-test-junit:1.9.20"
     androidTestImplementation "com.appmattus.fixture:fixture:1.2.0"
