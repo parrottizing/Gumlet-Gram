@@ -1,10 +1,13 @@
 package org.telegram.messenger;
 
+import android.app.Instrumentation;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Typeface;
+
+import androidx.test.platform.app.InstrumentationRegistry;
 
 import com.googlecode.tesseract.android.TessBaseAPI;
 import org.junit.Test;
@@ -13,7 +16,7 @@ import org.telegram.tgnet.TLRPC;
 
 import static org.junit.Assert.*;
 
-public class ImageAdOcrTest extends android.app.Instrumentation {
+public class ImageAdOcrTest extends Instrumentation {
     private android.os.Bundle arguments;
     @Override public void onCreate(android.os.Bundle args) { arguments = args; start(); }
     @Override public void onStart() {
@@ -25,7 +28,7 @@ public class ImageAdOcrTest extends android.app.Instrumentation {
             recognizesMarkersAndRejectsUnmarkedImage();
             checksCachedImages();
             recognizesTinyLowContrastMarkers();
-            replacesAnAlreadyDisplayedSummary();
+            replacesAnAlreadyDisplayedSummary(this);
             ImageAdPipelineTest.check(this, arguments);
             ImageAdPipelineTest.checkCaptionRefresh(this, arguments);
             new SummaryPolicyTest().preservesShortPostsAndDetectsAds();
@@ -99,6 +102,10 @@ public class ImageAdOcrTest extends android.app.Instrumentation {
     }
 
     @Test public void replacesAnAlreadyDisplayedSummary() {
+        replacesAnAlreadyDisplayedSummary(InstrumentationRegistry.getInstrumentation());
+    }
+
+    private static void replacesAnAlreadyDisplayedSummary(Instrumentation instrumentation) {
         TLRPC.TL_message source = new TLRPC.TL_message();
         source.peer_id = new TLRPC.TL_peerChannel();
         source.peer_id.channel_id = 123;
@@ -111,22 +118,22 @@ public class ImageAdOcrTest extends android.app.Instrumentation {
         source.summaryText = new TLRPC.TL_textWithEntities();
         source.summaryText.text = "Старая сводка";
         MessageObject message = new MessageObject(0, source, false, false);
-        runOnMainSync(() -> message.updateTranslation(true));
+        instrumentation.runOnMainSync(() -> message.updateTranslation(true));
         assertTrue(message.summarized);
         source.imageAdCheckedId = 456;
         source.imageAdAdvertisement = true;
         source.summaryText = new TLRPC.TL_textWithEntities();
         source.summaryText.text = "Реклама";
-        runOnMainSync(() -> ImageAdDetector.publish(message));
+        instrumentation.runOnMainSync(() -> ImageAdDetector.publish(message));
         assertEquals("Реклама", message.messageText.toString());
         assertEquals("Реклама", message.caption.toString());
         message.summarized = false;
         message.caption = "Старая сводка";
-        runOnMainSync(() -> ImageAdDetector.check(message));
+        instrumentation.runOnMainSync(() -> ImageAdDetector.check(message));
         assertTrue(source.imageAdAdvertisement);
         assertEquals("Реклама", message.caption.toString());
         source.media.photo.id = 457;
-        runOnMainSync(() -> ImageAdDetector.check(message));
+        instrumentation.runOnMainSync(() -> ImageAdDetector.check(message));
         assertFalse(source.imageAdAdvertisement);
         assertEquals(source.message, message.caption.toString());
     }
