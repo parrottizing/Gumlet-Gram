@@ -16,6 +16,8 @@ public class UpgradeSmokeTest extends Instrumentation {
         try {
             runOnMainSync(ApplicationLoader::postInitApplication);
             int account = UserConfig.selectedAccount;
+            new MessageCustomParamsTest().readsGumletGramVersionOne();
+            new MessageCustomParamsTest().roundTripsGumletMetadataAndLocalTranscription();
             new SummaryPolicyTest().preservesShortPostsAndDetectsAds();
             new SummaryPolicyTest().transcriptionPromptRequiresAConciseDirectSummary();
             new SummaryPolicyTest().localSummaryOmitsThoughtMarkers();
@@ -38,7 +40,7 @@ public class UpgradeSmokeTest extends Instrumentation {
             assertSummary(voice.get(180, TimeUnit.SECONDS), transcription, "диван");
 
             if (UserConfig.selectedAccount != account) throw new AssertionError("Selected account changed");
-            result.putString("stream", "PASS summary policy, transcription prompt, TTS audio decoding/WAV, local post and voice inference; account=" + account);
+            result.putString("stream", "PASS stored message metadata, summary policy, transcription prompt, TTS audio decoding/WAV, local post and voice inference; account=" + account);
             finish(-1, result);
         } catch (Throwable error) {
             result.putString("stream", "FAIL " + android.util.Log.getStackTraceString(error));

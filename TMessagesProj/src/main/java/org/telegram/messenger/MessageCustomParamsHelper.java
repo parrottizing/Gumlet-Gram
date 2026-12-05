@@ -30,6 +30,8 @@ public class MessageCustomParamsHelper {
             !message.voiceTranscriptionRated &&
             !message.voiceTranscriptionForce &&
             message.voiceTranscriptionId == 0 &&
+            !message.voiceTranscriptionLocal &&
+            message.voiceTranscriptionWords == null &&
             !message.premiumEffectWasPlayed &&
             message.originalLanguage == null &&
             message.translatedToLanguage == null &&
@@ -48,6 +50,8 @@ public class MessageCustomParamsHelper {
         toMessage.voiceTranscriptionForce = fromMessage.voiceTranscriptionForce;
         toMessage.voiceTranscriptionRated = fromMessage.voiceTranscriptionRated;
         toMessage.voiceTranscriptionId = fromMessage.voiceTranscriptionId;
+        toMessage.voiceTranscriptionLocal = fromMessage.voiceTranscriptionLocal;
+        toMessage.voiceTranscriptionWords = fromMessage.voiceTranscriptionWords;
         toMessage.premiumEffectWasPlayed = fromMessage.premiumEffectWasPlayed;
         toMessage.originalLanguage = fromMessage.originalLanguage;
         toMessage.translatedToLanguage = fromMessage.translatedToLanguage;
@@ -76,7 +80,8 @@ public class MessageCustomParamsHelper {
         TLObject params;
         switch (version) {
             case 1:
-                params = new Params_v1(message);
+            case 2:
+                params = new Params(message, version);
                 break;
             default:
                 throw new RuntimeException("can't read params version = " + version);
@@ -88,7 +93,7 @@ public class MessageCustomParamsHelper {
         if (isEmpty(message)) {
             return null;
         }
-        TLObject params = new Params_v1(message);
+        TLObject params = new Params(message, Params.VERSION);
         try {
             NativeByteBuffer nativeByteBuffer = new NativeByteBuffer(params.getObjectSize());
             params.serializeToStream(nativeByteBuffer);
@@ -99,13 +104,21 @@ public class MessageCustomParamsHelper {
         return null;
     }
 
-    private static class Params_v1 extends TLObject {
+    private static class Params extends TLObject {
 
-        private final static int VERSION = 1;
+        private static final int VERSION = 2;
+        // Version 1 used flags 15–18 for these fields. Keep the new flags separate
+        // from upstream fields and continue to decode the stored version 1 rows.
+        private static final int IMAGE_AD_CHECKED = 1 << 27;
+        private static final int IMAGE_ADVERTISEMENT = 1 << 28;
+        private static final int IMAGE_AD_CHECK_VERSION = 1 << 29;
+        private static final int FORWARDED_WITHOUT_AUTHOR = 1 << 30;
+        private final int version;
         final TLRPC.Message message;
         int flags = 0;
 
-        private Params_v1(TLRPC.Message message) {
+        private Params(TLRPC.Message message, int version) {
+            this.version = version;
             this.message = message;
             flags |= message.voiceTranscription != null ? 1 : 0;
             flags |= message.voiceTranscriptionForce ? 2 : 0;
@@ -127,15 +140,17 @@ public class MessageCustomParamsHelper {
 
             flags = setFlag(flags, FLAG_13, message.translatedRichMessage != null);
             flags = setFlag(flags, FLAG_14, isCommentEncryptionPreparing(message));
-            flags = setFlag(flags, FLAG_15, message.imageAdCheckedId != 0);
-            flags = setFlag(flags, FLAG_16, message.imageAdAdvertisement);
-            flags = setFlag(flags, FLAG_17, message.imageAdCheckVersion != 0);
-            flags = setFlag(flags, FLAG_18, message.forwardedWithoutAuthor);
+            flags = setFlag(flags, IMAGE_AD_CHECKED, message.imageAdCheckedId != 0);
+            flags = setFlag(flags, IMAGE_ADVERTISEMENT, message.imageAdAdvertisement);
+            flags = setFlag(flags, IMAGE_AD_CHECK_VERSION, message.imageAdCheckVersion != 0);
+            flags = setFlag(flags, FORWARDED_WITHOUT_AUTHOR, message.forwardedWithoutAuthor);
+            flags = setFlag(flags, FLAG_15, message.voiceTranscriptionLocal);
+            flags = setFlag(flags, FLAG_16, message.voiceTranscriptionWords != null);
         }
 
         @Override
         public void serializeToStream(OutputSerializedData stream) {
-            stream.writeInt32(VERSION);
+            stream.writeInt32(version);
             flags = message.voiceTranscriptionForce ? (flags | 2) : (flags &~ 2);
             flags = message.summarizedOpen ? (flags | 512) : (flags &~ 512);
             stream.writeInt32(flags);
@@ -183,8 +198,14 @@ public class MessageCustomParamsHelper {
             if (hasFlag(flags, FLAG_13)) {
                 message.translatedRichMessage.serializeToStream(stream);
             }
-            if (hasFlag(flags, FLAG_15)) stream.writeInt64(message.imageAdCheckedId);
-            if (hasFlag(flags, FLAG_17)) stream.writeInt32(message.imageAdCheckVersion);
+            if (hasFlag(flags, IMAGE_AD_CHECKED)) stream.writeInt64(message.imageAdCheckedId);
+            if (hasFlag(flags, IMAGE_AD_CHECK_VERSION)) stream.writeInt32(message.imageAdCheckVersion);
+            if (hasFlag(flags, FLAG_16)) {
+                stream.writeInt32(message.voiceTranscriptionWords.length);
+                for (int w : message.voiceTranscriptionWords) {
+                    stream.writeInt32(w);
+                }
+            }
         }
 
         @Override
@@ -240,10 +261,29 @@ public class MessageCustomParamsHelper {
             if (hasFlag(flags, FLAG_13)) {
                 message.translatedRichMessage = TL_iv.RichMessage.TLdeserialize(stream, stream.readInt32(exception), exception);
             }
-            message.imageAdCheckedId = hasFlag(flags, FLAG_15) ? stream.readInt64(exception) : 0;
-            message.imageAdAdvertisement = hasFlag(flags, FLAG_16);
-            message.imageAdCheckVersion = hasFlag(flags, FLAG_17) ? stream.readInt32(exception) : 0;
-            message.forwardedWithoutAuthor = hasFlag(flags, FLAG_18);
+            if (version == 1) {
+                message.imageAdCheckedId = hasFlag(flags, FLAG_15) ? stream.readInt64(exception) : 0;
+                message.imageAdAdvertisement = hasFlag(flags, FLAG_16);
+                message.imageAdCheckVersion = hasFlag(flags, FLAG_17) ? stream.readInt32(exception) : 0;
+                message.forwardedWithoutAuthor = hasFlag(flags, FLAG_18);
+                message.voiceTranscriptionLocal = false;
+                message.voiceTranscriptionWords = null;
+                return;
+            }
+            message.imageAdCheckedId = hasFlag(flags, IMAGE_AD_CHECKED) ? stream.readInt64(exception) : 0;
+            message.imageAdAdvertisement = hasFlag(flags, IMAGE_ADVERTISEMENT);
+            message.imageAdCheckVersion = hasFlag(flags, IMAGE_AD_CHECK_VERSION) ? stream.readInt32(exception) : 0;
+            message.forwardedWithoutAuthor = hasFlag(flags, FORWARDED_WITHOUT_AUTHOR);
+            message.voiceTranscriptionLocal = hasFlag(flags, FLAG_15);
+            if (hasFlag(flags, FLAG_16)) {
+                final int n = stream.readInt32(exception);
+                message.voiceTranscriptionWords = new int[n];
+                for (int i = 0; i < n; i++) {
+                    message.voiceTranscriptionWords[i] = stream.readInt32(exception);
+                }
+            } else {
+                message.voiceTranscriptionWords = null;
+            }
         }
 
     }
