@@ -81,6 +81,7 @@ public class ChannelSummaryGateTest extends Instrumentation {
                             if (message.post && SummaryPolicy.shouldSummarize(message.message) &&
                                     !SummaryPolicy.isAdvertisement(message.message)) {
                                 message.dialog_id = dialog;
+                                check(cursor.next(), "No older cached post for the history check");
                                 source.set(message);
                                 break;
                             }
@@ -89,7 +90,9 @@ public class ChannelSummaryGateTest extends Instrumentation {
                 } catch (Throwable e) { failure.set(e); }
                 loaded.countDown();
             });
-            check(loaded.await(20, TimeUnit.SECONDS) && source.get() != null, "No cached eligible channel post");
+            check(loaded.await(20, TimeUnit.SECONDS), "Loading channel history timed out");
+            if (failure.get() != null) throw new AssertionError(failure.get());
+            check(source.get() != null, "No cached eligible channel post");
             settings = MessagesController.getMainSettings(account);
             baselineKey = "channel_summary_start_" + dialog;
             savedBaseline = settings.contains(baselineKey) ? settings.getInt(baselineKey, 0) : null;

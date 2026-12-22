@@ -45,6 +45,9 @@ public class DialogPreviewGateTest extends Instrumentation {
                                 !SummaryPolicy.isAdvertisement(message.message)) {
                             message.dialog_id = dialogId;
                             message.summaryText = null;
+                            if (!cursor.next()) {
+                                throw new IllegalStateException("No older cached post for the preview check");
+                            }
                             source.set(message);
                             break;
                         }

@@ -885,11 +885,16 @@ public class TranscribeButton {
      *  settings). */
     public static boolean useLocal(MessageObject messageObject) {
         if (messageObject == null || !messageObject.isVoice() && !messageObject.isRoundVideo()) return false;
-        // a secret chat's messages aren't on the server: on the device whatever the setting says, or not at all
-        final boolean local = isSecret(messageObject)
-            || org.telegram.ui.Dictation.DictationAsr.isLocalTranscription(messageObject.currentAccount);
+        final int account = messageObject.currentAccount;
+        final boolean local = prefersLocalTranscription(isSecret(messageObject), UserConfig.getInstance(account).isPremium(),
+            org.telegram.ui.Dictation.DictationAsr.isLocalTranscription(account), GroqTranscriptionClient.isConfigured());
         return local && org.telegram.ui.Dictation.DictationAsr.isLocalTranscriptionAvailable(messageObject.currentAccount)
             && org.telegram.ui.Dictation.DictationAsr.fitsLocalTranscription(messageObject.getDuration());
+    }
+
+    static boolean prefersLocalTranscription(boolean secret, boolean premium, boolean local, boolean groqConfigured) {
+        // Telegram forces local mode for free accounts. Only Premium accounts have a user preference.
+        return secret || (local && (premium || !groqConfigured));
     }
 
     /** A secret chat's message: the server doesn't have it, so only the device can transcribe it. */
